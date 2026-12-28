@@ -2565,6 +2565,354 @@ paths:
               schema: { $ref: '#/components/schemas/Error' }
               example: { error: "no such code" }
 
+  /api/admin/templates:
+    get:
+      tags: [admin]
+      operationId: adminTemplates
+      summary: 'Admin: list workout templates'
+      description: >-
+        The workout templates an admin keeps on this instance to hand out to students
+        (`POST /api/admin/user/routines`). They live in the instance database, not in any
+        profile's state.
+      responses:
+        '200':
+          description: Every template.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  templates:
+                    type: array
+                    items: { $ref: '#/components/schemas/AdminTemplate' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [admin]
+      operationId: adminTemplateSave
+      summary: 'Admin: create or replace a workout template'
+      description: >-
+        Saves a template. With the `id` of an existing template it replaces that one,
+        otherwise a new id is made. Each exercise is clamped as it is stored: `sets` 1 to
+        20 (default 3), `rest` 0 to 600 seconds (default 90), `weight` 0 or more, `reps`
+        free text (default "10"). An exercise with neither `id` nor `name` is dropped.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, ex]
+              properties:
+                id: { type: string, maxLength: 40 }
+                name: { type: string, maxLength: 80 }
+                emoji: { type: string, maxLength: 8 }
+                ex:
+                  type: array
+                  items: { $ref: '#/components/schemas/AdminRoutineExercise' }
+      responses:
+        '200':
+          description: Saved.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  template: { $ref: '#/components/schemas/AdminTemplate' }
+        '400':
+          description: No name, or no usable exercise.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: "at least one exercise required" }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/admin/templates/delete:
+    post:
+      tags: [admin]
+      operationId: adminTemplateDelete
+      summary: 'Admin: delete a workout template'
+      description: >-
+        Removes the template. Students who were already given a routine from it keep
+        their copy.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id]
+              properties:
+                id: { type: string }
+      responses:
+        '200':
+          description: Deleted (also when no template had that id).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Ok' }
+        '400':
+          description: No id.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: "id required" }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/admin/user/routines:
+    post:
+      tags: [admin]
+      operationId: adminUserRoutinesAssign
+      summary: 'Admin: give a routine to one or more students'
+      description: >-
+        Writes a routine, from a saved template (`templateId`) or given inline
+        (`routine`), into each named profile's state, marked `assignedByAdmin`. With
+        `mode: replace` it becomes the profile's only routine, otherwise it is added.
+        `weekdays` ("0" Sunday to "6" Saturday) also schedules it on those days. Ids that
+        name no profile are skipped. The profile's devices pick it up on their next sync.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                userIds: { type: array, items: { type: string } }
+                id: { type: string, description: One user id, when `userIds` is not given. }
+                templateId: { type: string }
+                routine: { $ref: '#/components/schemas/AdminRoutineInput' }
+                mode: { type: string, enum: [add, replace], default: add }
+                weekdays: { type: array, items: { type: string, pattern: '^[0-6]$' } }
+      responses:
+        '200':
+          description: The profiles that received it.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  assigned:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string }
+                        name: { type: string }
+                        routineId: { type: string }
+        '400':
+          description: No user ids, or neither a template nor a routine with a name.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: "routine or templateId required" }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '503':
+          description: A profile's stored state could not be read, so it was not overwritten.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /api/admin/user/create:
+    post:
+      tags: [admin]
+      operationId: adminUserCreate
+      summary: 'Admin: register a new student'
+      description: >-
+        Creates a profile directly, without an invite code. `password` and `email` are
+        optional; a password is held to the same policy as at sign-up. Only the owner can
+        create the profile as an admin (`admin: true`); from anyone else that field is
+        ignored.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, maxLength: 40 }
+                email: { type: string }
+                password: { type: string, minLength: 10, maxLength: 256 }
+                admin: { type: boolean }
+      responses:
+        '200':
+          description: Created.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  user: { $ref: '#/components/schemas/SessionUser' }
+        '400':
+          description: >-
+            `missing` (no name), `email-invalid`, or a password-policy code.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: "that is not an e-mail address", code: "email-invalid" }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: '`name-taken` or `email-taken`.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: "another profile already uses this name", code: "name-taken" }
+
+  /api/admin/user/update:
+    post:
+      tags: [admin]
+      operationId: adminUserUpdate
+      summary: "Admin: change a student's name, e-mail or password"
+      description: >-
+        Changes only the fields that are sent. An empty `email` removes the sign-in
+        e-mail; a non-empty `password` replaces the password and cancels a pending reset
+        code. Only the owner can edit the owner or another admin.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id]
+              properties:
+                id: { type: string }
+                name: { type: string, maxLength: 40 }
+                email: { type: string }
+                password: { type: string, minLength: 10, maxLength: 256 }
+      responses:
+        '200':
+          description: Saved.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  user: { $ref: '#/components/schemas/SessionUser' }
+        '400':
+          description: >-
+            `missing` (an empty name), `email-invalid`, or a password-policy code.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403':
+          description: Not an admin, or not the owner when editing the owner or another admin.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: "only the owner can edit another admin" }
+        '404':
+          description: No user with that id.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: "no such user" }
+        '409':
+          description: '`name-taken` or `email-taken`.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /api/admin/user/routine/save:
+    post:
+      tags: [admin]
+      operationId: adminUserRoutineSave
+      summary: "Admin: create or edit one of a student's routines"
+      description: >-
+        Writes one routine into the profile's state, marked `assignedByAdmin`. With the
+        `id` of a routine the profile already has, that routine is replaced in place;
+        otherwise it is added. Exercises are clamped as in `POST /api/admin/templates`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id, routine]
+              properties:
+                id: { type: string, description: The user id. }
+                routine: { $ref: '#/components/schemas/AdminRoutineInput' }
+      responses:
+        '200':
+          description: Saved.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  routine: { $ref: '#/components/schemas/Routine' }
+        '400':
+          description: No routine, or one without a name.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: "routine required" }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: No user with that id.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: "no such user" }
+        '503':
+          description: The profile's stored state could not be read, so it was not overwritten.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /api/admin/user/routine/delete:
+    post:
+      tags: [admin]
+      operationId: adminUserRoutineDelete
+      summary: "Admin: remove one of a student's routines"
+      description: >-
+        Removes the routine from the profile's state and from every day of its week plan.
+        The profile's workout history is not touched.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id, routineId]
+              properties:
+                id: { type: string, description: The user id. }
+                routineId: { type: string }
+      responses:
+        '200':
+          description: Removed (also when the profile had no such routine).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Ok' }
+        '400':
+          description: No routine id.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: "routineId required" }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: No user with that id.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: "no such user" }
+        '503':
+          description: The profile's stored state could not be read, so it was not overwritten.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
   /api/admin/audit:
     get:
       tags: [admin]
@@ -3813,6 +4161,41 @@ components:
         startedAt: { type: number }
         updatedAt: { type: number }
 
+    AdminRoutineExercise:
+      type: object
+      description: One exercise of a routine an admin hands out.
+      properties:
+        id: { type: string, maxLength: 32, description: Catalogue exercise id. }
+        name: { type: string, maxLength: 120 }
+        sets: { type: integer, minimum: 1, maximum: 20 }
+        reps: { type: string, maxLength: 24, example: "8-12" }
+        weight: { type: number, minimum: 0 }
+        rest: { type: integer, minimum: 0, maximum: 600, description: Seconds. }
+        note: { type: string, maxLength: 240 }
+
+    AdminRoutineInput:
+      type: object
+      required: [name]
+      properties:
+        id: { type: string }
+        name: { type: string, maxLength: 80 }
+        emoji: { type: string, maxLength: 8 }
+        ex:
+          type: array
+          items: { $ref: '#/components/schemas/AdminRoutineExercise' }
+
+    AdminTemplate:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        emoji: { type: string }
+        ex:
+          type: array
+          items: { $ref: '#/components/schemas/AdminRoutineExercise' }
+        updatedAt: { type: integer, description: Milliseconds since the epoch. }
+        updatedBy: { type: string, description: The id of the admin who saved it. }
+
     AdminUserDetail:
       type: object
       properties:
@@ -3844,6 +4227,11 @@ components:
               name: { type: string }
               emoji: { type: string }
               count: { type: integer, description: Number of exercises. }
+              assignedByAdmin: { type: boolean, description: Given to the profile from the admin dashboard. }
+              ex:
+                type: array
+                description: The routine's exercises, so the dashboard can edit it in place.
+                items: { type: object, additionalProperties: true }
         bodyweight:
           type: array
           items: { $ref: '#/components/schemas/BodyweightEntry' }

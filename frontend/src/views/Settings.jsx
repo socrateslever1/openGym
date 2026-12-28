@@ -960,6 +960,17 @@ export default function Settings({ page = null, find = null, via = null, entryKe
     </>,
   }
 
+  // Above the page lookup, not beside the root: the account page's guest rows call it, and a
+  // const read before its line is a ReferenceError that blanked that page.
+  const exitGuest = () => {
+    if (MOBILE) {
+      useUI.getState().openSheet(close => <ConnectSheet close={close} />)
+      return
+    }
+    useStore.getState().setGuest?.(false)
+    nav('/login')
+  }
+
   /* ---------------- a page ---------------- */
   if (page && pages[page]) {
     const parent = PAGES[page].parent
@@ -974,15 +985,6 @@ export default function Settings({ page = null, find = null, via = null, entryKe
       </div>
       {pages[page]()}
     </div>
-  }
-
-  const exitGuest = () => {
-    if (MOBILE) {
-      useUI.getState().openSheet(close => <ConnectSheet close={close} />)
-      return
-    }
-    useStore.getState().setGuest?.(false)
-    nav('/login')
   }
 
   /* ---------------- the root ---------------- */

@@ -65,6 +65,15 @@ const LABELS = {
   'admin.invite.create': 'Created an invite code',
   'admin.invite.revoke': 'Revoked an invite code',
   'admin.audit.clear': 'Cleared the activity log',
+  // The workout side of the dashboard: templates kept on the instance, and routines written
+  // straight into a student's profile. `msg` is the template or routine name (an id on a delete).
+  'admin.template.save': 'Saved a workout template',
+  'admin.template.delete': 'Deleted a workout template',
+  'admin.routine.assign': 'Gave a student a routine',
+  'admin.routine.save': "Edited a student's routine",
+  'admin.routine.delete': "Removed a student's routine",
+  'admin.user.create': 'Registered a student',
+  'admin.user.update': "Changed a student's details",
   // FIRST_USER_ADMIN=1: the first profile on a fresh instance is made admin as it signs up.
   'admin.first-user': 'Became admin as the first profile',
   'admin.denied': 'Blocked from an admin action',
