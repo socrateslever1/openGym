@@ -97,7 +97,8 @@ describe('Settings with password sign-in', () => {
     mocks.webauthn = false
     const page = mount(<Settings page="account" />)
     const account = section(page, 'Account')
-    expect(titles(account)).toEqual(['Create new profile', 'Sign in with password'])
+    // …and Sign out, which takes a guest back to the sign-in screen
+    expect(titles(account)).toEqual(['Create new profile', 'Sign in with password', 'Sign out'])
     act(() => rowByTitle(account, 'Sign in with password').click())
     const sheet = mount(mocks.sheets.at(-1).render(() => {}))
     expect(sheet.querySelector('h3').textContent).toBe('Sign in with password')
